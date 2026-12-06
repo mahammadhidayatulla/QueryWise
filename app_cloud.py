@@ -142,6 +142,7 @@ st.markdown(
     [data-testid="stCaptionContainer"], .stAlert, p, label {color: #182230 !important;}
     input, textarea, [data-baseweb="select"] > div {background: #ffffff !important; color: #182230 !important;}
     [data-testid="stMetric"] {background: #ffffff !important; color: #182230 !important; border: 1px solid #e2e7ef; padding: 1rem; border-radius: 14px;}
+    .qw-privacy-note {background: #eaf0ff; color: #24324a; border: 1px solid #cdd9f4; border-left: 4px solid #465fff; border-radius: 10px; padding: 0.9rem 1rem; line-height: 1.55; margin-top: 1rem;}
     </style>
     """,
     unsafe_allow_html=True,
@@ -374,9 +375,11 @@ else:
     st.info("Upload a CSV or Excel file to begin. The sample retail dataset is not used by this hosted app.")
 
 st.divider()
-st.caption(
+st.markdown(
+    '<div class="qw-privacy-note"><strong>Data and privacy</strong><br>'
     "Files are uploaded to the hosting service and processed there. The file contents and result rows "
     "are not included in the Gemini prompt; Gemini receives your question and the detected schema/column "
     "descriptions. Use only data you are authorized to upload. The hosted app supports one CSV/Excel "
-    "worksheet at a time, subject to Streamlit Cloud memory and upload limits."
+    "worksheet at a time, subject to Streamlit Cloud memory and upload limits.</div>",
+    unsafe_allow_html=True,
 )
