@@ -32,6 +32,12 @@ The project includes a sales analytics demo using UCI Online Retail II, browser 
 
 The app does not train or fine-tune a model. It supplies the selected dataset schema and metric definitions to the local model at query time.
 
+## Public cloud demo
+
+`app_cloud.py` is a separate, laptop-independent demo entry point for Streamlit Community Cloud. It uses the bundled public UCI Online Retail II sample, Gemini for SQL generation, and a read-only SQLite query runner. The hosted entry point deliberately disables uploads and connections to personal databases. The full local app remains `app.py` and continues to use Ollama.
+
+See [CLOUD_DEPLOYMENT.md](CLOUD_DEPLOYMENT.md) for the deployment steps and secure Gemini key setup. Streamlit Community Cloud apps may sleep after 12 hours without traffic; visitors can wake them from the public link.
+
 ## Setup on Windows
 
 Open PowerShell in the project folder.

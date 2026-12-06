@@ -4,6 +4,7 @@ __pycache__/
 backup_*/
 *.db
 *.parquet
+!data/cloud_demo/online_retail_clean.parquet
 *.xlsx
 *.xls
 *.zip
