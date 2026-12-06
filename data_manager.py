@@ -196,12 +196,13 @@ def prepare_uploaded_dataset(
     sheet_name: str | None = None,
     header_row_number: int | None = None,
     has_header: bool = True,
+    cache_namespace: str = "local",
 ) -> dict[str, Any]:
     """
-    Load an uploaded CSV or Excel workbook into a local temporary SQLite database.
+    Load a CSV or Excel workbook into a temporary SQLite database.
 
-    The upload remains on this computer. The table name is fixed and headers
-    are normalized into unique SQL-safe identifiers.
+    Headers are normalized into unique SQL-safe identifiers. ``cache_namespace``
+    lets hosted sessions avoid sharing a temporary database path.
     """
     suffix = Path(filename).suffix.lower()
     if suffix not in SUPPORTED_UPLOADS:
@@ -211,7 +212,7 @@ def prepare_uploaded_dataset(
     sheet_key = sheet_name or ""
     digest = hashlib.sha256(
         file_bytes
-        + f"|{filename}|{sheet_key}|{header_row_number}|{has_header}|header-options-v1".encode("utf-8")
+        + f"|{filename}|{sheet_key}|{header_row_number}|{has_header}|{cache_namespace}|header-options-v1".encode("utf-8")
     ).hexdigest()[:20]
     database_path = Path(tempfile.gettempdir()) / f"querywise_upload_{digest}.db"
 

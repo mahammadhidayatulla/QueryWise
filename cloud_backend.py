@@ -124,8 +124,14 @@ def default_demo_database_path() -> Path:
     return Path(tempfile.gettempdir()) / "querywise_cloud_demo.db"
 
 
-def generate_cloud_sql(question: str, api_key: str) -> str:
-    """Generate one SQLite read query with Gemini; execution is separately guarded."""
+def generate_cloud_sql(
+    question: str,
+    api_key: str,
+    *,
+    schema_context: str = RETAIL_SCHEMA_CONTEXT,
+    table_name: str = "sales",
+) -> str:
+    """Generate one SQLite read query against the supplied dataset schema."""
     cleaned_question = question.strip()
     if not cleaned_question:
         raise ValueError("Enter a question first.")
@@ -135,14 +141,18 @@ def generate_cloud_sql(question: str, api_key: str) -> str:
     if not cleaned_key:
         raise ValueError("Gemini API key is empty. Add it to the hosting secrets.")
 
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table_name):
+        raise ValueError("The selected table name is not a safe SQL identifier.")
+    if len(schema_context) > 20_000:
+        raise ValueError("The detected schema is too large for one AI request. Use fewer columns.")
+
     prompt = f"""Translate the user's question into one SQLite SELECT query for analysis.
 Return only SQL, with no explanation and no Markdown. If the request is unclear or cannot be answered from this dataset, return exactly CLARIFY: followed by one short question.
 
-Use only table sales and the columns described below. Never write or modify data. Use SQLite syntax. Merchandise questions must filter is_product = 1 and use product_sales. General transaction line questions use line_amount. Exclude NULL customer_id only for customer-level analyses. Dates have times; use an inclusive start and exclusive next-day or next-month boundary.
-Country rankings must include all country rows even if customer_id is NULL. Never filter unknown customer IDs unless the question asks about customers.
+Use only table {table_name} and the columns described below. Never write or modify data. Use SQLite syntax. Do not invent columns, categories, relationships, or business meanings. If the user asks for a total or ranking and multiple numeric fields could match, use the explicitly described main measure; if none is selected or the intent remains ambiguous, return CLARIFY. For rankings, use a matching aggregate expression in ORDER BY, not a raw row-level column. For category comparisons, include the category in SELECT and GROUP BY. Return one SELECT statement only; do not use a WITH clause.
 
-Dataset schema and business rules:
-{RETAIL_SCHEMA_CONTEXT}
+Dataset schema and user-provided definitions:
+{schema_context}
 
 User question: {cleaned_question}
 """

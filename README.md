@@ -2,7 +2,7 @@
 
 **Ask your data. Understand the answer.**
 
-QueryWise is a natural-language-to-SQL analytics app. Ask a question in plain English, inspect and edit the generated query, then run it against a read-only database. The full local app uses Ollama; a separate public demo uses Gemini and the public retail dataset.
+QueryWise is a natural-language-to-SQL analytics app. Ask a question in plain English, inspect and edit the generated query, then run it against a read-only database. The local app uses Ollama. The hosted app uses Gemini and lets visitors upload their own CSV or Excel data.
 
 The project includes a sales analytics demo using UCI Online Retail II, browser uploads for smaller CSV/Excel files, batch imports for large local CSV/Parquet files, and connectors for local SQLite files and PostgreSQL. Column names are inspected and normalized; you can tell QueryWise what one row represents and which numeric column is the main measure.
 
@@ -35,7 +35,7 @@ The project does not train or fine-tune a model. At query time, each app sends t
 
 ## Public cloud demo
 
-`app_cloud.py` is a separate, laptop-independent demo entry point for Streamlit Community Cloud. It uses the bundled prepared UCI Online Retail II dataset, Gemini for SQL generation, and a read-only SQLite query runner. The hosted entry point deliberately disables uploads and connections to personal databases. The full local app remains `app.py` and continues to use Ollama.
+`app_cloud.py` is a laptop-independent entry point for Streamlit Community Cloud. It accepts user-provided CSV and Excel workbooks, detects their schemas, uses Gemini to write SQL, and runs queries read-only against a temporary SQLite database. It does not use the bundled retail sample automatically. The full local app remains `app.py` and supports Ollama, large local files, SQLite, and PostgreSQL.
 
 See [CLOUD_DEPLOYMENT.md](CLOUD_DEPLOYMENT.md) for deployment and secure Gemini key setup. Streamlit Community Cloud apps may sleep after 12 hours without traffic; visitors can wake them from the public link. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for data attribution and licensing; the source code is under the [MIT License](LICENSE).
 
@@ -107,9 +107,9 @@ These are small, project-authored checks on the prepared dataset. Passing them d
 5. Describe what one row represents. If useful, explain unclear columns and the meaning of the main numeric measure.
 6. Ask a question in the main panel.
 
-For example, an uploaded file with headers Order ID, Region, and Revenue ($) is normalized to order_id, region, and revenue. The model receives the normalized schema, source headers, a few sample values, the row description, and the selected measure meaning.
+For example, an uploaded file with headers Order ID, Region, and Revenue ($) is normalized to order_id, region, and revenue. The model receives the normalized schema, source headers, row description, selected measure meaning, and any column notes. Cell values are not included in the prompt.
 
-Uploads are processed locally and copied into a temporary SQLite database on this computer. QueryWise currently supports one table at a time; it does not infer joins across files or Excel worksheets. Raw text log files should first be parsed into a tabular format.
+In the hosted app, the file is uploaded to Streamlit's hosting service and copied into a temporary SQLite database there. In the local app, uploads are processed on your computer. Both support one table at a time and do not infer joins across files or worksheets. The hosted version accepts files up to 200 MB, subject to available memory; for larger files use the local large-file option. Raw text logs should first be parsed into a tabular format.
 
 ## Connecting to an existing SQLite database
 

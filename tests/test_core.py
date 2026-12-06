@@ -258,6 +258,34 @@ class ModelAdapterTests(unittest.TestCase):
         self.assertEqual(generate_cloud_sql("How many sales lines?", "dummy"), "SELECT COUNT(*) FROM sales")
 
     @patch("cloud_backend.requests.post")
+    def test_cloud_model_uses_uploaded_schema_and_safe_table_name(self, post: Mock) -> None:
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {
+            "candidates": [{"content": {"parts": [{"text": "SELECT SUM(revenue) FROM uploaded_data"}]}}]
+        }
+        post.return_value = response
+        sql = generate_cloud_sql(
+            "What is total revenue?",
+            "dummy",
+            schema_context="Table uploaded_data has region and revenue columns.",
+            table_name="uploaded_data",
+        )
+        self.assertEqual(sql, "SELECT SUM(revenue) FROM uploaded_data")
+        prompt = post.call_args.kwargs["json"]["contents"][0]["parts"][0]["text"]
+        self.assertIn("Table uploaded_data has region and revenue columns", prompt)
+        self.assertIn("Use only table uploaded_data", prompt)
+
+    def test_cloud_model_rejects_unsafe_table_name(self) -> None:
+        with self.assertRaisesRegex(ValueError, "safe SQL identifier"):
+            generate_cloud_sql(
+                "Show rows",
+                "dummy",
+                schema_context="columns",
+                table_name="uploaded_data; DROP TABLE sales",
+            )
+
+    @patch("cloud_backend.requests.post")
     def test_cloud_model_rejects_multiple_statements(self, post: Mock) -> None:
         response = Mock()
         response.status_code = 200
