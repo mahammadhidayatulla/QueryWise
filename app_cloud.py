@@ -136,8 +136,12 @@ st.markdown(
     """
     <style>
     .block-container {max-width: 1100px; padding-top: 2rem; padding-bottom: 3rem;}
-    [data-testid="stAppViewContainer"] {background: #f7f8fc;}
-    [data-testid="stMetric"] {background: white; border: 1px solid #e8eaf2; padding: 1rem; border-radius: 14px;}
+    .stApp, [data-testid="stAppViewContainer"] {background: #f5f7fb !important; color: #182230 !important;}
+    [data-testid="stSidebar"] {background: #ffffff !important; border-right: 1px solid #e5e9f0;}
+    [data-testid="stMarkdownContainer"], [data-testid="stWidgetLabel"],
+    [data-testid="stCaptionContainer"], .stAlert, p, label {color: #182230 !important;}
+    input, textarea, [data-baseweb="select"] > div {background: #ffffff !important; color: #182230 !important;}
+    [data-testid="stMetric"] {background: #ffffff !important; color: #182230 !important; border: 1px solid #e2e7ef; padding: 1rem; border-radius: 14px;}
     </style>
     """,
     unsafe_allow_html=True,
