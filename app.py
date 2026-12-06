@@ -23,6 +23,7 @@ from query_engine import (
     postgres_schema_context,
     run_postgres_read_only_query,
     run_read_only_query,
+    validate_retail_query_semantics,
 )
 
 ROOT = Path(__file__).resolve().parent
@@ -453,7 +454,7 @@ elif data_source == "Upload CSV or Excel":
     with st.expander("Review detected columns and sample values"):
         st.dataframe(
             pd.DataFrame(profile["columns"]),
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
 
@@ -595,7 +596,7 @@ elif data_source == "Large local CSV or Parquet":
     with st.expander("Review detected columns and sample values"):
         st.dataframe(
             pd.DataFrame(profile["columns"]),
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
 
@@ -725,6 +726,8 @@ else:
             postgres_connection_settings,
             selected_postgres_tables,
         )
+        if ("public", "sales") in selected_postgres_tables:
+            schema_context = f"{RETAIL_SCHEMA_CONTEXT}\n\n{schema_context}"
     except Exception as error:
         st.error(f"Could not inspect the selected PostgreSQL tables: {error}")
         st.stop()
@@ -828,11 +831,17 @@ if st.session_state.get("querywise_sql_draft"):
             st.warning("Enter a SELECT query before running it.")
         else:
             try:
+                validate_retail_query_semantics(
+                    st.session_state.get("querywise_current_question", ""),
+                    schema_context,
+                    edited_sql,
+                )
                 with st.spinner("Running a read-only query..."):
                     if sql_dialect == "PostgreSQL":
                         results, truncated = run_postgres_read_only_query(
                             postgres_connection_settings,
                             edited_sql,
+                            allowed_tables=set(selected_table_labels),
                         )
                     else:
                         results, truncated = run_read_only_query(
@@ -873,7 +882,7 @@ if st.session_state.get("querywise_result"):
     st.subheader("Results")
     st.dataframe(
         result_frame,
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
     csv_data = result_frame.to_csv(index=False).encode("utf-8-sig")
@@ -886,7 +895,7 @@ if st.session_state.get("querywise_result"):
             data=csv_data,
             file_name="querywise_results.csv",
             mime="text/csv",
-            use_container_width=True,
+            width="stretch",
         )
     with excel_col:
         st.download_button(
@@ -894,7 +903,7 @@ if st.session_state.get("querywise_result"):
             data=excel_buffer.getvalue(),
             file_name="querywise_results.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            use_container_width=True,
+            width="stretch",
         )
 
     render_chart(result_frame)

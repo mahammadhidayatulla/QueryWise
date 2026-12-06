@@ -8,6 +8,8 @@ from typing import Any
 
 import pandas as pd
 import requests
+from sqlglot import exp, parse as parse_sql
+from sqlglot.errors import ParseError
 
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
@@ -26,6 +28,113 @@ class ReadOnlyRequestError(ValueError):
 class ModelResponseError(ValueError):
     """Raised when the model response does not contain usable SQL."""
 
+
+def validate_retail_query_semantics(
+    question: str,
+    schema_context: str,
+    sql: str,
+) -> None:
+    """Block known retail-scope mistakes before a generated or edited query runs."""
+    if "uci online retail ii" not in schema_context.casefold():
+        return
+
+    normalized_question = question.casefold()
+    customer_question = bool(
+        re.search(r"\bcustomer(?:s|\s+id)?\b", normalized_question)
+    )
+    where_match = re.search(
+        r"\bWHERE\b(.*?)(?:\bGROUP\s+BY\b|\bORDER\s+BY\b|\bLIMIT\b|$)",
+        sql,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    where_clause = where_match.group(1) if where_match else ""
+
+    if not customer_question and re.search(
+        r"\bcustomer_id\s+IS\s+NOT\s+NULL\b|\bcustomer_id\s*<>\s*NULL\b",
+        where_clause,
+        flags=re.IGNORECASE,
+    ):
+        raise ValueError(
+            "This is not a customer analysis. Remove the customer_id filter so "
+            "country and overall totals include rows with unknown customer IDs."
+        )
+
+    asks_non_products = bool(
+        re.search(r"\bnon[-\s]merchandise\b|\bnon[-\s]product\b", normalized_question)
+    )
+    asks_products = not asks_non_products and bool(
+        re.search(
+            r"\b(product|products|merchandise|stockcode|product code|units)\b",
+            normalized_question,
+        )
+    )
+    if asks_products and not re.search(
+        r"\bis_product\s*(?:=\s*(?:1|TRUE)\b|IS\s+TRUE\b)",
+        where_clause,
+        flags=re.IGNORECASE,
+    ):
+        raise ValueError(
+            "This is a merchandise question. Add `is_product = 1` to the WHERE clause "
+            "so charges and adjustments are excluded."
+        )
+
+
+def validate_postgres_query_tables(sql: str, allowed_tables: set[str]) -> None:
+    """Require one SELECT and restrict every physical table reference to the allowlist."""
+    if not allowed_tables:
+        raise ReadOnlyRequestError("Select at least one PostgreSQL table before running a query.")
+    try:
+        statements = parse_sql(sql, read="postgres")
+    except ParseError as error:
+        raise ReadOnlyRequestError(
+            "The PostgreSQL query could not be checked safely. Simplify the SQL and try again."
+        ) from error
+    if len(statements) != 1 or statements[0] is None:
+        raise ReadOnlyRequestError("Run one SQL statement at a time.")
+    query = statements[0]
+    if not isinstance(query, exp.Query):
+        raise ReadOnlyRequestError("Only SELECT queries are allowed.")
+
+    allowed_parts = [table.split(".") for table in allowed_tables]
+    allowed_qualified = {
+        (parts[-2], parts[-1]) if len(parts) > 1 else ("", parts[-1])
+        for parts in allowed_parts
+    }
+    bare_name_counts: dict[str, int] = {}
+    for parts in allowed_parts:
+        bare_name_counts[parts[-1]] = bare_name_counts.get(parts[-1], 0) + 1
+    allowed_bare = {
+        name for name, count in bare_name_counts.items() if count == 1
+    }
+    cte_names = set()
+    for cte in query.find_all(exp.CTE):
+        alias = cte.args.get("alias")
+        if alias is not None and alias.this is not None:
+            cte_names.add(_postgres_identifier(alias.this))
+
+    for table in query.find_all(exp.Table):
+        name = _postgres_identifier(table.this)
+        schema = _postgres_identifier(table.args.get("db"))
+        if not schema and name in cte_names:
+            continue
+        if schema and (schema, name) not in allowed_qualified:
+            raise ReadOnlyRequestError(
+                f"This query reads unselected table `{schema}.{name}`. "
+                "Select that table in the sidebar before querying it."
+            )
+        if not schema and name not in allowed_bare:
+            raise ReadOnlyRequestError(
+                f"This query reads unselected table `{name}`. "
+                "Select that table in the sidebar before querying it."
+            )
+
+
+def _postgres_identifier(identifier: Any) -> str:
+    """Apply PostgreSQL's lowercase folding only to unquoted identifiers."""
+    if isinstance(identifier, exp.Identifier):
+        value = str(identifier.this)
+        return value if identifier.args.get("quoted") else value.lower()
+    return str(identifier or "").lower()
 
 RETAIL_SCHEMA_CONTEXT = """
 Dataset: UCI Online Retail II, a retail transaction-line dataset from 2009–2011.
@@ -80,7 +189,9 @@ return exactly: CLARIFY: followed by one short question.
 
 For an answerable request, return exactly one {dialect} SELECT query and nothing
 else. Never return INSERT, UPDATE, DELETE, DROP, ALTER, CREATE, or database-setting statements.
-Use table names exactly as listed. Do not invent or add schema prefixes to bare table names.
+Use table names exactly as listed. For PostgreSQL, use the schema-qualified name
+shown in the schema context; do not repeat the table as a schema (such as
+sales.sales) or invent a different schema. For SQLite, use the bare table name.
 Use aggregation when the user asks for totals or rankings. When ranking groups,
 put the same aggregate expression in ORDER BY that you selected, for example
 ORDER BY SUM(amount) DESC. Never order a grouped ranking by the raw row-level
@@ -92,6 +203,9 @@ For any customer ranking or customer-level grouping, always filter out rows
 where customer_id IS NULL; a missing ID is not a customer.
 Apply the customer_id filter only when the question is about customers. Do not
 add customer_id IS NOT NULL to product, country, date, or overall-sales queries.
+Country rankings must include all country rows, even when customer_id is NULL.
+For example, a second-place country sales query uses the merchandise filter,
+groups and orders by country sales, and must not add a customer_id filter.
 For PostgreSQL, when a column is declared BOOLEAN, compare it with TRUE or
 FALSE, never with integer 1 or 0. For example, filter merchandise with
 is_product = TRUE, not is_product = 1.
@@ -296,6 +410,7 @@ def postgres_schema_context(
 def run_postgres_read_only_query(
     connection_settings: dict[str, Any],
     sql: str,
+    allowed_tables: set[str],
     timeout_seconds: int = 60,
     max_rows: int = 500,
 ) -> tuple[pd.DataFrame, bool]:
@@ -309,12 +424,7 @@ def run_postgres_read_only_query(
         ) from error
 
     cleaned_sql = sql.strip()
-    if cleaned_sql.endswith(";"):
-        cleaned_sql = cleaned_sql[:-1].rstrip()
-    if ";" in cleaned_sql:
-        raise ReadOnlyRequestError("Run one SQL statement at a time.")
-    if not re.match(r"^(SELECT|WITH)\b", cleaned_sql, flags=re.IGNORECASE):
-        raise ReadOnlyRequestError("Only SELECT queries are allowed.")
+    validate_postgres_query_tables(cleaned_sql, allowed_tables)
 
     connection = psycopg.connect(
         **connection_settings,

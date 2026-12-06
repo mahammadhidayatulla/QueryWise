@@ -20,6 +20,7 @@ from query_engine import (
     postgres_schema_context,
     run_postgres_read_only_query,
     run_read_only_query,
+    validate_retail_query_semantics,
 )
 
 
@@ -253,7 +254,11 @@ def same_results(actual: pd.DataFrame, expected: pd.DataFrame) -> bool:
 
 def run_query(backend: str, sql: str, connection_settings: dict | None) -> pd.DataFrame:
     if backend == "postgres":
-        frame, _ = run_postgres_read_only_query(connection_settings, sql)
+        frame, _ = run_postgres_read_only_query(
+            connection_settings,
+            sql,
+            allowed_tables=ALLOWED_TABLES,
+        )
         return frame
     frame, _ = run_read_only_query(DATABASE, sql, ALLOWED_TABLES)
     return frame
@@ -261,6 +266,9 @@ def run_query(backend: str, sql: str, connection_settings: dict | None) -> pd.Da
 
 def validate_required_filters(case: dict, generated_sql: str) -> None:
     """Catch missing product-scope filters that can coincidentally match results."""
+    validate_retail_query_semantics(
+        case["question"], RETAIL_SCHEMA_CONTEXT, generated_sql
+    )
     question = case["question"].casefold()
     if "non-merchandise" in question or "non merchandise" in question:
         expected_product_filter = r"\bis_product\s*(?:=\s*(?:0|FALSE)\b|IS\s+FALSE\b)"

@@ -1,58 +1,26 @@
 from pathlib import Path
-import sqlite3
 
-import pandas as pd
+from cloud_backend import build_demo_database
 
 
-DATA_FILE = Path("online_retail_clean.parquet")
-DATABASE_FILE = Path("online_retail.db")
+PROJECT_DIR = Path(__file__).resolve().parent
+LOCAL_PARQUET = PROJECT_DIR / "online_retail_clean.parquet"
+BUNDLED_PARQUET = PROJECT_DIR / "data" / "cloud_demo" / "online_retail_clean.parquet"
+DATABASE_FILE = PROJECT_DIR / "online_retail.db"
 
-if not DATA_FILE.exists():
+if LOCAL_PARQUET.is_file():
+    data_file = LOCAL_PARQUET
+elif BUNDLED_PARQUET.is_file():
+    data_file = BUNDLED_PARQUET
+else:
     raise FileNotFoundError(
-        f"Could not find {DATA_FILE}. Run prepare_data.py first."
+        "Prepared sales data was not found. Add online_retail_clean.parquet or "
+        "restore data/cloud_demo/online_retail_clean.parquet from the repository."
     )
 
-print(f"Reading prepared data from {DATA_FILE}...")
-frame = pd.read_parquet(DATA_FILE)
-print(f"Loading {len(frame):,} rows into SQLite...")
-
-with sqlite3.connect(DATABASE_FILE) as connection:
-    frame.to_sql(
-        "sales",
-        connection,
-        if_exists="replace",
-        index=False,
-        chunksize=10_000,
-    )
-
-    indexes = [
-        "CREATE INDEX IF NOT EXISTS idx_sales_date ON sales(invoicedate)",
-        "CREATE INDEX IF NOT EXISTS idx_sales_product ON sales(stockcode)",
-        "CREATE INDEX IF NOT EXISTS idx_sales_invoice ON sales(invoice)",
-        "CREATE INDEX IF NOT EXISTS idx_sales_customer ON sales(customer_id)",
-        """
-        CREATE INDEX IF NOT EXISTS idx_merchandise_stockcode_sales
-        ON sales(stockcode, product_sales)
-        WHERE is_product = 1
-        """,
-    ]
-    for statement in indexes:
-        connection.execute(statement)
-
-    connection.execute("PRAGMA optimize")
-
-    summary = connection.execute(
-        """
-        SELECT
-            COUNT(*),
-            ROUND(SUM(line_amount), 2),
-            ROUND(SUM(product_sales), 2)
-        FROM sales
-        """
-    ).fetchone()
-
-print(f"Database created: {DATABASE_FILE}")
-print(f"Rows in sales table: {summary[0]:,}")
-print(f"Total line amount: £{summary[1]:,.2f}")
-print(f"Merchandise product sales: £{summary[2]:,.2f}")
-
+print(f"Loading prepared data from {data_file}...")
+result = build_demo_database(data_file, DATABASE_FILE)
+print(f"Database created: {result['database_path']}")
+print(f"Rows in sales table: {result['row_count']:,}")
+print(f"Total line amount: £{result['total_line_amount']:,.2f}")
+print(f"Merchandise product sales: £{result['total_product_sales']:,.2f}")

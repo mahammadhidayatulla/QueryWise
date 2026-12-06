@@ -15,6 +15,18 @@ These are local development and validation checks for the prompts and applicatio
 
 ## Repeatable local evaluation
 
+Latest rerun on 2026-12-06 using the local Gemma 4 E2B model and prepared SQLite database:
+
+- Development suite: 5/5 questions matched trusted results; write-request guard passed. Final run took about 70 seconds including the first question.
+- Validation suite: 8/8 questions matched trusted results; write-request guard passed. Final run took about 55 seconds.
+- Full 1,007,913-row Parquet import produced the expected totals: £20,476,260.45 line amount and £19,660,000.86 merchandise sales.
+- Automated suite: 25 tests passed, including upload/header cases, read-only SQLite behavior, PostgreSQL SQL table-scope validation, app smoke tests, and a full-dataset cloud query with a mocked Gemini response.
+- `compileall` completed successfully for the app, data, query, database-import, and evaluation modules.
+
+The expanded validation suite exposed a country-ranking error: the model filtered out lines with unknown customer IDs. The SQL prompt now explicitly says country totals include those rows, and a pre-execution semantic check rejects customer-ID filters on non-customer questions. Both affected cases were rerun and passed.
+
+The hosted Gemini API request itself was mocked during local testing; a live API key and Streamlit deployment were not tested here. PostgreSQL table-allowlist behavior is covered by parser tests, but a live PostgreSQL integration run requires the database owner credentials.
+
 The final SQLite evaluation on 2026-11-01 produced:
 
 - Development suite: 5 of 5 correctness cases matched trusted reference results; the write-request guard passed. Model time was about 122 seconds.

@@ -16,7 +16,7 @@ The public demo is a separate entry point (`app_cloud.py`). It uses the prepared
    Keep the key in Streamlit Cloud secrets. Do not commit it or paste it into a chat.
 5. Deploy. Streamlit will provide a public `*.streamlit.app` link.
 
-The app uses Gemini 3.8 Flash to write SQL. Google AI Studio access and free quotas depend on account, region, model and current limits. Free-tier requests can be used by Google to improve its products; the cloud app therefore sends only the user's typed question and this public dataset's schema to Gemini. Do not enter private or sensitive information.
+The app uses Gemini 3.8 Flash to write SQL and limits each browser session to 20 model requests per hour. Google AI Studio access and free quotas depend on account, region, model and current limits. Free-tier requests can be used by Google to improve its products; the cloud app therefore sends only the user's typed question and this public dataset's schema to Gemini. Do not enter private or sensitive information. If the key setup offers API restrictions, restrict the key to the Gemini API.
 
 Streamlit Community Cloud is free and laptop-independent, but apps with no visits for 12 hours sleep. A visitor can wake the app from its link. This is not an always-running service.
 

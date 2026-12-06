@@ -5,7 +5,10 @@ import numbers
 import re
 import sqlite3
 import tempfile
-from io import BytesIO
+import csv
+from contextlib import closing
+from itertools import islice
+from io import BytesIO, TextIOWrapper
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +49,27 @@ def _infer_header_row(preview: pd.DataFrame) -> int:
     return max(candidates)[3]
 
 
+def _read_csv_preview(stream: Any) -> pd.DataFrame:
+    """Read a short ragged CSV preview without assuming its first row has headers."""
+    sample = stream.read(8192)
+    stream.seek(0)
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
+    except csv.Error:
+        dialect = csv.excel
+
+    records = list(islice(csv.reader(stream, dialect), 25))
+    if not records:
+        return pd.DataFrame()
+    width = max(len(record) for record in records)
+    padded = [
+        [value if value.strip() else None for value in record]
+        + [None] * (width - len(record))
+        for record in records
+    ]
+    return pd.DataFrame(padded)
+
+
 def infer_header_row(
     file_bytes: bytes,
     filename: str,
@@ -54,12 +78,18 @@ def infer_header_row(
     """Return the likely 1-based header row for a CSV or Excel worksheet."""
     suffix = Path(filename).suffix.lower()
     if suffix == ".csv":
-        try:
-            preview = pd.read_csv(BytesIO(file_bytes), header=None, nrows=25)
-        except UnicodeDecodeError:
-            preview = pd.read_csv(
-                BytesIO(file_bytes), encoding="latin-1", header=None, nrows=25
-            )
+        last_error = None
+        for encoding in ("utf-8-sig", "latin-1"):
+            stream = TextIOWrapper(BytesIO(file_bytes), encoding=encoding, newline="")
+            try:
+                preview = _read_csv_preview(stream)
+                break
+            except UnicodeDecodeError as error:
+                last_error = error
+                stream.close()
+        else:
+            assert last_error is not None
+            raise last_error
     elif suffix in {".xlsx", ".xls", ".xlsm"}:
         preview = pd.read_excel(
             BytesIO(file_bytes),
@@ -113,30 +143,34 @@ def _read_uploaded_dataframe(
     if suffix == ".csv":
         header = None
         if has_header:
-            header = (
-                header_row_number - 1
-                if header_row_number
-                else infer_header_row(file_bytes, filename) - 1
+            header_row_number = header_row_number or infer_header_row(
+                file_bytes, filename
             )
+            header = header_row_number - 1
         try:
-            frame = pd.read_csv(buffer, header=header, low_memory=False)
+            frame = pd.read_csv(
+                buffer,
+                header=header,
+                low_memory=False,
+                skip_blank_lines=False,
+            )
         except UnicodeDecodeError:
             frame = pd.read_csv(
                 BytesIO(file_bytes),
                 encoding="latin-1",
                 header=header,
                 low_memory=False,
+                skip_blank_lines=False,
             )
         frame.attrs["header_row_number"] = header_row_number if has_header else None
     else:
         selected_sheet = sheet_name or 0
         header_row = None
         if has_header:
-            header_row = (
-                header_row_number - 1
-                if header_row_number
-                else infer_header_row(file_bytes, filename, selected_sheet) - 1
+            header_row_number = header_row_number or infer_header_row(
+                file_bytes, filename, selected_sheet
             )
+            header_row = header_row_number - 1
         frame = pd.read_excel(
             buffer,
             sheet_name=selected_sheet,
@@ -147,6 +181,7 @@ def _read_uploaded_dataframe(
     if not has_header:
         frame.columns = [f"column_{index}" for index in range(1, len(frame.columns) + 1)]
 
+    frame = frame.dropna(how="all").reset_index(drop=True)
     if frame.empty:
         raise ValueError("The selected file or worksheet has no data rows.")
     if len(frame.columns) == 0:
@@ -223,14 +258,15 @@ def prepare_uploaded_dataset(
 
     if not database_path.exists():
         try:
-            with sqlite3.connect(database_path) as connection:
-                frame.to_sql(
-                    UPLOAD_TABLE,
-                    connection,
-                    if_exists="replace",
-                    index=False,
-                    chunksize=10_000,
-                )
+            with closing(sqlite3.connect(database_path)) as connection:
+                with connection:
+                    frame.to_sql(
+                        UPLOAD_TABLE,
+                        connection,
+                        if_exists="replace",
+                        index=False,
+                        chunksize=10_000,
+                    )
         except Exception:
             database_path.unlink(missing_ok=True)
             raise
@@ -273,10 +309,17 @@ def prepare_uploaded_dataset(
 def infer_header_row_from_path(file_path: str | Path) -> int:
     """Infer a 1-based CSV header row by reading only a small preview."""
     path = Path(file_path).expanduser().resolve()
-    try:
-        preview = pd.read_csv(path, header=None, nrows=25, encoding="utf-8-sig")
-    except UnicodeDecodeError:
-        preview = pd.read_csv(path, header=None, nrows=25, encoding="latin-1")
+    last_error = None
+    for encoding in ("utf-8-sig", "latin-1"):
+        try:
+            with path.open("r", encoding=encoding, newline="") as stream:
+                preview = _read_csv_preview(stream)
+            break
+        except UnicodeDecodeError as error:
+            last_error = error
+    else:
+        assert last_error is not None
+        raise last_error
     return _infer_header_row(preview) + 1
 
 
@@ -371,7 +414,11 @@ def prepare_large_local_dataset(
                     chunksize=batch_size,
                     low_memory=False,
                     encoding=encoding,
+                    skip_blank_lines=False,
                 ):
+                    batch = batch.dropna(how="all")
+                    if batch.empty:
+                        continue
                     if first_batch:
                         if not has_header:
                             batch.columns = [

@@ -17,7 +17,9 @@ from psycopg import sql
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
-PARQUET_FILE = PROJECT_DIR / "online_retail_clean.parquet"
+LOCAL_PARQUET = PROJECT_DIR / "online_retail_clean.parquet"
+BUNDLED_PARQUET = PROJECT_DIR / "data" / "cloud_demo" / "online_retail_clean.parquet"
+PARQUET_FILE = LOCAL_PARQUET if LOCAL_PARQUET.is_file() else BUNDLED_PARQUET
 HOST = "localhost"
 PORT = 5432
 ADMIN_USER = "postgres"
@@ -75,8 +77,8 @@ def clean_value(column: str, value):
 def main() -> None:
     if not PARQUET_FILE.is_file():
         raise FileNotFoundError(
-            f"Prepared data not found: {PARQUET_FILE}\n"
-            "Run prepare_data.py first."
+            "Prepared sales data was not found. Add online_retail_clean.parquet "
+            "or restore data/cloud_demo/online_retail_clean.parquet from the repository."
         )
 
     print("This imports the project's prepared data into the local querywise database.")

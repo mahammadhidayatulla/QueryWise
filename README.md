@@ -2,7 +2,7 @@
 
 **Ask your data. Understand the answer.**
 
-QueryWise is a local natural-language-to-SQL analytics app. Ask a question in plain English, inspect the generated SQLite or PostgreSQL query, and view its result as a table or chart.
+QueryWise is a natural-language-to-SQL analytics app. Ask a question in plain English, inspect and edit the generated query, then run it against a read-only database. The full local app uses Ollama; a separate public demo uses Gemini and the public retail dataset.
 
 The project includes a sales analytics demo using UCI Online Retail II, browser uploads for smaller CSV/Excel files, batch imports for large local CSV/Parquet files, and connectors for local SQLite files and PostgreSQL. Column names are inspected and normalized; you can tell QueryWise what one row represents and which numeric column is the main measure.
 
@@ -28,15 +28,16 @@ The project includes a sales analytics demo using UCI Online Retail II, browser 
 - Streamlit
 - SQLite
 - Ollama with Gemma 4 E2B
+- Gemini 3.8 Flash for the hosted demo
 - pandas and PyArrow
 
-The app does not train or fine-tune a model. It supplies the selected dataset schema and metric definitions to the local model at query time.
+The project does not train or fine-tune a model. At query time, each app sends the question and relevant schema context to its configured model; the local app uses Ollama, while the hosted demo uses Gemini.
 
 ## Public cloud demo
 
-`app_cloud.py` is a separate, laptop-independent demo entry point for Streamlit Community Cloud. It uses the bundled public UCI Online Retail II sample, Gemini for SQL generation, and a read-only SQLite query runner. The hosted entry point deliberately disables uploads and connections to personal databases. The full local app remains `app.py` and continues to use Ollama.
+`app_cloud.py` is a separate, laptop-independent demo entry point for Streamlit Community Cloud. It uses the bundled prepared UCI Online Retail II dataset, Gemini for SQL generation, and a read-only SQLite query runner. The hosted entry point deliberately disables uploads and connections to personal databases. The full local app remains `app.py` and continues to use Ollama.
 
-See [CLOUD_DEPLOYMENT.md](CLOUD_DEPLOYMENT.md) for the deployment steps and secure Gemini key setup. Streamlit Community Cloud apps may sleep after 12 hours without traffic; visitors can wake them from the public link.
+See [CLOUD_DEPLOYMENT.md](CLOUD_DEPLOYMENT.md) for deployment and secure Gemini key setup. Streamlit Community Cloud apps may sleep after 12 hours without traffic; visitors can wake them from the public link. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for data attribution and licensing; the source code is under the [MIT License](LICENSE).
 
 ## Setup on Windows
 
@@ -53,7 +54,7 @@ If PowerShell blocks environment activation, run project commands with the envir
 
     .\.venv\Scripts\python.exe -m streamlit run app.py
 
-### 2. Install and prepare the local model
+### 2. Install the local model
 
 Install Ollama from [ollama.com/download](https://ollama.com/download), then download the model:
 
@@ -61,28 +62,41 @@ Install Ollama from [ollama.com/download](https://ollama.com/download), then dow
 
 Keep the Ollama app running while QueryWise is in use. The application talks to Ollama at http://localhost:11434; it does not need an API key.
 
-### Start QueryWise
+### 3. Build the local demo database
 
-After setup, double-click `run_querywise.bat` in the project folder. It runs QueryWise with the project's virtual environment, or opens the existing app if it is already running. Keep the terminal window open while using the app; press `Ctrl+C` in that window to stop it.
+The repository includes the prepared public dataset, so the local demo does not need the original Excel workbook:
 
-### 3. Download and prepare the sales data
-
-The dataset workbook is not committed to this repository. Download it from the [UCI Online Retail II page](https://archive.ics.uci.edu/dataset/502/online%2Bretail%2Bii), or use the included downloader:
-
-    python download_data.py
-
-Then prepare the Parquet file and SQLite database:
-
-    python prepare_data.py
     python build_database.py
 
-The build process creates indexes for common date, customer, and product queries.
+This creates `online_retail.db` with indexes and checks the imported row count and sales totals. The database stays local and is ignored by Git.
 
 ### 4. Start QueryWise
 
     python -m streamlit run app.py
 
-Open the Local URL printed by Streamlit, usually http://localhost:8501. Keep the terminal running while using the app. Use a second terminal for other project commands.
+Open the Local URL printed by Streamlit, usually http://localhost:8501. Keep the terminal running while using the app. You can also double-click `run_querywise.bat` after building the database.
+
+### Regenerate the prepared data from the original workbook
+
+This is optional. Download the [UCI Online Retail II workbook](https://archive.ics.uci.edu/dataset/502/online%2Bretail%2Bii), place it in the project folder as `online_retail_II.xlsx`, then run:
+
+    python prepare_data.py
+    python build_database.py
+
+The cleaning script documents which source rows it removes and how it derives `line_amount`, `is_product`, and `product_sales`.
+
+## Checks and evaluation
+
+Run the automated regression and app smoke checks:
+
+    python -m unittest discover -s tests -v
+
+Run the local Gemma development and validation question sets while Ollama is running:
+
+    python run_evaluation.py --suite development
+    python run_evaluation.py --suite validation
+
+These are small, project-authored checks on the prepared dataset. Passing them does not guarantee that every open-ended question or a new dataset will produce a correct query. QueryWise displays SQL for review and blocks known invalid retail filters before execution.
 
 ## Using another dataset
 
@@ -135,7 +149,7 @@ The local `.streamlit/secrets.toml` stores only non-secret connection defaults a
 
 For another PostgreSQL database, use an account with read-only `SELECT` access to only the tables you want QueryWise to analyze; do not use a superuser account in the app. Select up to five tables in the sidebar.
 
-The app uses PostgreSQL SQL for this source. It opens connections with read-only transactions and a 60-second statement timeout. Keep the account's database permissions limited: PostgreSQL decides which tables that account can read. Connection credentials are used by the app to connect to PostgreSQL and are not included in the prompt sent to the local Ollama model. The connector supports reachable PostgreSQL servers; it does not currently connect to MySQL.
+The app uses PostgreSQL SQL for this source. It parses each query and permits reads only from the selected tables, then executes in a read-only transaction with a 60-second statement timeout. Keep the account's database permissions limited as a second safeguard. Connection credentials are used by the app to connect to PostgreSQL and are not included in the prompt sent to the local Ollama model. The connector supports reachable PostgreSQL servers; it does not currently connect to MySQL.
 
 ## Using a large local dataset
 
